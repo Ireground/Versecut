@@ -229,6 +229,9 @@ const newShot=(name='',img=null)=>({id:uid(),name,img});
 
 /* ---------- document state ---------- */
 const T=window.__TAURI__;               // the desktop app's bridge to Windows
+// file dialogs (falls back to calling the dialog plugin directly if its helper isn't loaded)
+const DLG={save:o=>T.dialog?T.dialog.save(o):T.core.invoke('plugin:dialog|save',{options:o}),
+           open:o=>T.dialog?T.dialog.open(o):T.core.invoke('plugin:dialog|open',{options:o})};
 let docPath=null, unsaved=false, ver=0;  // ver counts edits, for backups
 function dirty(){P.updated=Date.now();ver++;if(!unsaved){unsaved=true;updTitle()}}
 function snap(){undoStack.push(JSON.stringify(P.rows));if(undoStack.length>80)undoStack.shift()}
@@ -465,7 +468,7 @@ async function saveDoc(as){
   let path=docPath;
   if(!path||as){
     const def=(docPath?dirOf(docPath)+'\\':'')+safeName(P.name)+'.versecut';
-    path=await T.dialog.save({title:'Save song',defaultPath:def,filters:[{name:'Versecut storyboard',extensions:['versecut']}]});
+    path=await DLG.save({title:'Save song',defaultPath:def,filters:[{name:'Versecut storyboard',extensions:['versecut']}]});
     if(!path)return false;
     if(!/\.versecut$/i.test(path))path+='.versecut';
   }
@@ -475,7 +478,7 @@ async function saveDoc(as){
 async function openDoc(path,skipAsk){
   if(!T){toast('Opening works inside the Versecut app');return}
   if(!skipAsk&&!(await confirmDiscard()))return;
-  if(!path){path=await T.dialog.open({title:'Open song',multiple:false,directory:false,filters:[{name:'Versecut storyboard',extensions:['versecut','json']}]});if(!path)return;if(typeof path==='object'&&path.path)path=path.path}
+  if(!path){path=await DLG.open({title:'Open song',multiple:false,directory:false,filters:[{name:'Versecut storyboard',extensions:['versecut','json']}]});if(!path)return;if(typeof path==='object'&&path.path)path=path.path}
   let p;
   try{p=JSON.parse(await T.core.invoke('read_text',{path}));if(!Array.isArray(p.rows))throw new Error('not a storyboard')}
   catch(e){alertBox('Could not open '+baseName(path)+'.\n\n'+e.message);return}

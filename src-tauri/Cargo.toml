@@ -1,6 +1,6 @@
 [package]
 name = "versecut"
-version = "1.0.0"
+version = "1.0.1"
 description = "Versecut - lyric storyboard for music videos"
 edition = "2021"
 
