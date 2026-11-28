@@ -103,6 +103,8 @@ kbd{background:var(--field);border:1px solid var(--line);border-bottom-width:2px
 .menu .mrow{padding:6px 10px;font-size:13px;color:var(--dim);display:flex;align-items:center;gap:6px}
 .menu select{background:var(--field);color:var(--txt);border:1px solid var(--line);border-radius:5px;padding:3px}
 #recentList button{font-size:13px}
+.menu .bkwhere{display:block;font-size:12px;word-break:break-all;padding-top:0}
+.menu .bkwhere b{color:var(--txt);font-weight:600}
 #recentList .none{font-size:12px;color:var(--dim);padding:4px 10px}
 #fileState{font-size:12px;color:var(--dim);white-space:nowrap}
 #fileState.unsaved{color:#c77700}
@@ -150,7 +152,12 @@ kbd{background:var(--field);border:1px solid var(--line);border-bottom-width:2px
       <button data-fm="save">Save<kbd>Ctrl+S</kbd></button>
       <button data-fm="saveas">Save As…<kbd>Ctrl+Shift+S</kbd></button>
       <hr>
-      <div class="mrow">Auto-backup every <select id="bkEvery"><option value="1">1 min</option><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
+      <div class="mlabel">Backups</div>
+      <div class="mrow">Every <select id="bkEvery"><option value="1">1 min</option><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option></select> when something changed</div>
+      <div class="mrow bkwhere" id="bkWhere"></div>
+      <button data-fm="bkpick">Choose backups folder…</button>
+      <button data-fm="bkdefault" id="bkDefaultBtn">Use “Versecut Backups” next to each song</button>
+      <button data-fm="bknow">Back up now</button>
       <button data-fm="backups">Show backups folder</button>
       <hr>
       <button data-fm="print">Print / PDF…<kbd>Ctrl+P</kbd></button>
@@ -502,20 +509,22 @@ function confirmDiscard(){
 }
 // ---- automatic backups into "Versecut Backups" next to the song (or Documents\Versecut\Backups if never saved)
 let lastBackupVer=0,lastBackupAt=Date.now();
+const bkDir=()=>localStorage.getItem('versecut_bk_dir')||null;
+async function showBkWhere(){const el=$('#bkWhere');try{const p=await T.core.invoke('backup_location',{songPath:docPath,customDir:bkDir()});el.innerHTML='Saved in: <b>'+esc(p)+'</b>'}catch{el.textContent=''}$('#bkDefaultBtn').style.display=bkDir()?'':'none'}
 function bkEvery(){const v=+(localStorage.getItem('versecut_bk_every')||5);return v>0?v:5}
 const pad=n=>String(n).padStart(2,'0');
-async function backupNow(){
-  if(!T||ver===lastBackupVer)return;
+async function backupNow(force){
+  if(!T||(!force&&ver===lastBackupVer))return false;
   const d=new Date(),stamp=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
   const base=docPath?baseName(docPath).replace(/\.versecut$/i,''):safeName(P.name);
   const v=ver;
-  try{await T.core.invoke('write_backup',{songPath:docPath,prefix:base+' · ',name:`${base} · ${stamp}.versecut`,contents:JSON.stringify(P),keep:20});lastBackupVer=v;lastBackupAt=Date.now()}
-  catch(e){console.warn('backup failed',e)}
+  try{await T.core.invoke('write_backup',{songPath:docPath,customDir:bkDir(),prefix:base+' · ',name:`${base} · ${stamp}.versecut`,contents:JSON.stringify(P),keep:20});lastBackupVer=v;lastBackupAt=Date.now();return true}
+  catch(e){console.warn('backup failed',e);if(force)toast('Backup failed: '+e);return false}
 }
 setInterval(()=>{if(Date.now()-lastBackupAt>=bkEvery()*60000)backupNow()},15000);
 // ---- file menu
 const fm=$('#fileMenu');
-$('#btnFile').onclick=e=>{e.stopPropagation();const o=!fm.classList.contains('open');fm.classList.toggle('open');if(o){renderRecent();$('#bkEvery').value=String(bkEvery())}};
+$('#btnFile').onclick=e=>{e.stopPropagation();const o=!fm.classList.contains('open');fm.classList.toggle('open');if(o){renderRecent();showBkWhere();$('#bkEvery').value=String(bkEvery())}};
 document.addEventListener('mousedown',e=>{if(fm.classList.contains('open')&&!e.target.closest('.menuwrap'))fm.classList.remove('open')});
 $('#bkEvery').onchange=e=>{try{localStorage.setItem('versecut_bk_every',e.target.value)}catch{}};
 fm.addEventListener('click',async e=>{
@@ -524,7 +533,10 @@ fm.addEventListener('click',async e=>{
   const a=b.dataset.fm;
   if(a==='new')newDoc();if(a==='open')openDoc();if(a==='save')saveDoc(false);if(a==='saveas')saveDoc(true);
   if(a==='print')$('#btnPrint').click();
-  if(a==='backups'){try{await T.core.invoke('show_backups',{songPath:docPath})}catch(err){toast('No backups yet')}}
+  if(a==='backups'){try{await T.core.invoke('show_backups',{songPath:docPath,customDir:bkDir()})}catch(err){toast('Could not open the folder: '+err)}}
+  if(a==='bknow'){if(await backupNow(true))toast('Backup saved')}
+  if(a==='bkpick'){const d=await DLG.open({title:'Choose a folder for backups',directory:true,multiple:false});if(d){try{localStorage.setItem('versecut_bk_dir',typeof d==='object'&&d.path?d.path:d)}catch{}toast('Backups will go to: '+baseName(d))}}
+  if(a==='bkdefault'){try{localStorage.removeItem('versecut_bk_dir')}catch{}toast('Backups go next to each song again')}
 });
 $('#btnSave').onclick=()=>saveDoc(false);
 

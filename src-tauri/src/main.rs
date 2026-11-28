@@ -32,9 +32,17 @@ fn file_exists(path: String) -> bool {
     Path::new(&path).is_file()
 }
 
-/// Where backups go: "Versecut Backups" next to the song,
+/// Where backups go: the folder you chose in File → Backups folder,
+/// otherwise "Versecut Backups" next to the song,
 /// or Documents\Versecut\Backups for a song that was never saved.
-fn backup_dir(app: &tauri::AppHandle, song_path: &Option<String>) -> Result<PathBuf, String> {
+fn backup_dir(
+    app: &tauri::AppHandle,
+    song_path: &Option<String>,
+    custom_dir: &Option<String>,
+) -> Result<PathBuf, String> {
+    if let Some(cd) = custom_dir.as_ref().filter(|s| !s.is_empty()) {
+        return Ok(PathBuf::from(cd));
+    }
     if let Some(sp) = song_path.as_ref().filter(|s| !s.is_empty()) {
         if let Some(parent) = Path::new(sp).parent() {
             return Ok(parent.join("Versecut Backups"));
@@ -44,17 +52,30 @@ fn backup_dir(app: &tauri::AppHandle, song_path: &Option<String>) -> Result<Path
     Ok(docs.join("Versecut").join("Backups"))
 }
 
+/// Tell the app where backups for this song go (shown in the File menu).
+#[tauri::command]
+fn backup_location(
+    app: tauri::AppHandle,
+    song_path: Option<String>,
+    custom_dir: Option<String>,
+) -> Result<String, String> {
+    Ok(backup_dir(&app, &song_path, &custom_dir)?
+        .to_string_lossy()
+        .to_string())
+}
+
 /// Write a dated backup and keep only the newest `keep` backups of this song.
 #[tauri::command]
 fn write_backup(
     app: tauri::AppHandle,
     song_path: Option<String>,
+    custom_dir: Option<String>,
     prefix: String,
     name: String,
     contents: String,
     keep: usize,
 ) -> Result<String, String> {
-    let dir = backup_dir(&app, &song_path)?;
+    let dir = backup_dir(&app, &song_path, &custom_dir)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(&name);
     fs::write(&file, contents.as_bytes()).map_err(|e| e.to_string())?;
@@ -80,13 +101,15 @@ fn write_backup(
     Ok(file.to_string_lossy().to_string())
 }
 
-/// Open the backups folder in Explorer.
+/// Open the backups folder in Explorer (created if it doesn't exist yet).
 #[tauri::command]
-fn show_backups(app: tauri::AppHandle, song_path: Option<String>) -> Result<(), String> {
-    let dir = backup_dir(&app, &song_path)?;
-    if !dir.is_dir() {
-        return Err("no backups yet".into());
-    }
+fn show_backups(
+    app: tauri::AppHandle,
+    song_path: Option<String>,
+    custom_dir: Option<String>,
+) -> Result<(), String> {
+    let dir = backup_dir(&app, &song_path, &custom_dir)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::process::Command::new("explorer")
         .arg(&dir)
         .spawn()
@@ -111,6 +134,7 @@ fn main() {
             file_exists,
             write_backup,
             show_backups,
+            backup_location,
             launch_file
         ])
         .run(tauri::generate_context!())
